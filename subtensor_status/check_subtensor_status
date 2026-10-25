@@ -4,10 +4,12 @@
 import argparse
 from dataclasses import dataclass, asdict
 import json
-import multiprocessing
 import os
 import sys
 import time
+
+# Bittensor import
+import bittensor
 
 # Set path to import local modules
 sys.path = [os.path.dirname(__file__)] + sys.path
@@ -22,9 +24,6 @@ from subtensor_utils import (
     format_time,
     logger,
 )
-
-
-mp_queue = multiprocessing.Queue()
 
 
 @dataclass
@@ -135,23 +134,11 @@ def print_subtensor_statuses(subtensor_data):
 
 
 def get_subtensor_block(network):
-    # Testing multiprocessing module to see if it keeps the bittensor
-    # function calls from lagging over time.
     try:
         with bittensor.Subtensor(network=network) as subtensor:
-            mp_queue.put(subtensor.block)
+            return subtensor.block
     except Exception as err:
-        mp_queue.put(f"{type(err).__name__}: {err}")
-
-
-def run_in_subprocess(network):
-    # Testing multiprocessing module to see if it keeps the bittensor
-    # function calls from lagging over time.
-    args = [network]
-    with multiprocessing.Pool(processes=1) as pool:
-        pool.apply(get_subtensor_block, args)
-
-    return mp_queue.get()
+        return f"{type(err).__name__}: {err}"
 
 
 def get_finney_block_from_json_file(finney_block_folder):
@@ -174,7 +161,7 @@ def get_finney_block_from_json_file(finney_block_folder):
 
 
 def get_finney_block_from_subtensor():
-    result = run_in_subprocess("finney")
+    result = get_subtensor_block("finney")
     try:
         return int(result)
     except ValueError:
@@ -192,7 +179,8 @@ def get_finney_block(options):
         return get_finney_block_from_subtensor()
 
 
-def main(options):
+def main():
+    options = _parse_args()
     minutes_until_get_finney_block = 0
     interval_seconds = round(options.interval * 60)
 
@@ -213,7 +201,7 @@ def main(options):
         for subtensor_name in LOCAL_SUBTENSORS:
             network = subtensor_name.split(maxsplit=1)[0]
             logger.info("Getting block for %s", network)
-            result = run_in_subprocess(network)
+            result = get_subtensor_block(network)
             try:
                 block = int(result)
             except ValueError:
@@ -276,12 +264,7 @@ def main(options):
 
 if __name__ == "__main__":
     try:
-        options = _parse_args()
-
-        # Bittensor import
-        import bittensor
-
-        main(options)
+        main()
     except KeyboardInterrupt as exc:
         import traceback
         exc_list = traceback.format_exception_only(exc)

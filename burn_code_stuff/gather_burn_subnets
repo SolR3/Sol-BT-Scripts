@@ -27,12 +27,6 @@ def parse_args():
         help="The number of minutes between data gathering."
     )
 
-    parser.add_argument(
-        "-p", "--subprocess",
-        action="store_true",
-        help="When specified, run everything in a subprocess."
-    )
-
     return parser.parse_args()
 
 
@@ -98,19 +92,15 @@ def run(options):
         write_json_file(options.json_folder, burn_subnets)
 
 
-def main(options):
+def main():
+    options = parse_args()
     interval_seconds = round(options.interval * 60)
 
     while True:
         start_time = time.time()
 
         # Run the subnet data gathering.
-        if options.subprocess:
-            args = [options]
-            with multiprocessing.Pool(processes=1) as pool:
-                pool.apply(run, args)
-        else:
-            run(options)
+        run(options)
 
         # Only gather the data once.
         if not interval_seconds:
@@ -131,9 +121,4 @@ def main(options):
 
 
 if __name__ == "__main__":
-    options = parse_args()
-
-    if options.subprocess:
-        import multiprocessing
-
-    main(options)
+    main()

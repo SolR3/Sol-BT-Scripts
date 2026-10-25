@@ -2,13 +2,12 @@ from __future__ import annotations
 
 # Standard imports
 from dataclasses import dataclass
-import multiprocessing
-import os
-import pickle
 import random
-import tempfile
 import time
 from typing import TYPE_CHECKING
+
+# Bittensor import
+import bittensor
 
 # Local imports
 from .checker_base import ValidatorChecker
@@ -26,10 +25,6 @@ from .utils import (
 if TYPE_CHECKING:
     import numpy
 
-# Multiprocessing Queues
-UPDATED_MP_QUEUE = None
-VTRUST_MP_QUEUE = None
-
 
 @dataclass
 class SubtensorData:
@@ -41,9 +36,7 @@ class SubtensorData:
     validator_trust: numpy.ndarray | list[float]
 
 
-def get_subtensor_data_from_bt_11(log_prefix, network, netuid, mechid):
-    import bittensor
-
+def _get_subtensor_data_from_bt_11(log_prefix, network, netuid, mechid):
     def _index(netuid, mechid):
         return mechid * bittensor.settings.GLOBAL_MAX_SUBNET_COUNT + netuid
 
@@ -73,9 +66,7 @@ def get_subtensor_data_from_bt_11(log_prefix, network, netuid, mechid):
     return subtensor_data
 
 
-def get_subtensor_data_from_bt_10(log_prefix, network, netuid, mechid):
-    import bittensor
-
+def _get_subtensor_data_from_bt_10(log_prefix, network, netuid, mechid):
     logger.info(f"{log_prefix}: Connecting to subtensor network: {network}")
     with bittensor.Subtensor(network=network) as subtensor:
         metagraph = subtensor.metagraph(netuid)
@@ -93,25 +84,11 @@ def get_subtensor_data_from_bt_10(log_prefix, network, netuid, mechid):
     return subtensor_data
 
 
-def get_subtensor_data(log_prefix, network, netuid, mechid):
-    import bittensor
-
+def _get_subtensor_data(log_prefix, network, netuid, mechid):
     if int(bittensor.__version__.split(".")[0]) >= 11:
-        return get_subtensor_data_from_bt_11(log_prefix, network, netuid, mechid)
+        return _get_subtensor_data_from_bt_11(log_prefix, network, netuid, mechid)
     else:
-        return get_subtensor_data_from_bt_10(log_prefix, network, netuid, mechid)
-
-
-def write_subtensor_data_to_mp_queue(log_prefix, network, netuid, mechid, mp_queue_name):
-    subtensor_data = get_subtensor_data(log_prefix, network, netuid, mechid)
-    globals()[mp_queue_name].put(subtensor_data)
-
-
-def write_subtensor_data_to_pkl_file(log_prefix, network, netuid, mechid, pickle_file):
-    subtensor_data = get_subtensor_data(log_prefix, network, netuid, mechid)
-    logger.info(f"{log_prefix}: Writing pickle file: {pickle_file}")
-    with open(pickle_file, "wb") as fp:
-        pickle.dump(subtensor_data, fp)
+        return _get_subtensor_data_from_bt_10(log_prefix, network, netuid, mechid)
 
 
 class ValidatorCheckerSubtensor(ValidatorChecker):
@@ -131,9 +108,7 @@ class ValidatorCheckerSubtensor(ValidatorChecker):
             return super().__new__(cls)
 
         checker_type = options.checker_type
-        get_method = "PklFile" if options.use_pickle_file else "MpQueue"
-
-        class_name = f"ValidatorChecker{checker_type}{get_method}"
+        class_name = f"ValidatorChecker{checker_type}"
         class_obj = globals()[class_name]
         class_obj.log_info(f"Running checker class: {class_name}")
 
@@ -155,11 +130,14 @@ class ValidatorCheckerSubtensor(ValidatorChecker):
             network_name = self._local_subtensors[self._local_subtensor_index]
             network = f"ws://subtensor-{network_name}.rizzo.network:9944"
 
-            get_subtensor_data_func = globals()[self._get_subtensor_data_func]
-            args = [self.log_prefix, network, self._netuid, self._mechid, *subprocess_args]
             try:
-                with multiprocessing.Pool(processes=1) as pool:
-                    pool.apply(get_subtensor_data_func, args)
+                return _get_subtensor_data(
+                    self.log_prefix,
+                    network,
+                    self._netuid,
+                    self._mechid,
+                    *subprocess_args
+                )
             except (TypeError, ValueError):
                 raise
             except Exception as err:
@@ -169,8 +147,6 @@ class ValidatorCheckerSubtensor(ValidatorChecker):
                 self.log_error("")
                 self.log_error("Rotating subtensors and trying again.")
                 time.sleep(1)
-            else:
-                break
 
     def _get_rizzo_uid(self, subtensor_data):
         if subtensor_data.netuid in MULTI_UID_HOTKEYS:
@@ -185,46 +161,6 @@ class ValidatorCheckerSubtensor(ValidatorChecker):
             return subtensor_data.coldkeys.index(RIZZO_COLDKEY)
         except ValueError:
             return None
-
-
-class ValidatorCheckerMpQueue(ValidatorCheckerSubtensor):
-    _get_subtensor_data_func = "write_subtensor_data_to_mp_queue"
-
-    def _init_setup(self, *args, **kwargs):
-        super()._init_setup(*args, **kwargs)
-
-        # Create the multiprocessing queue for passing the subtensor data
-        # from the subprocess back to the main process.
-        globals()[self._mp_queue_name] = multiprocessing.Queue()
-
-    def _get_subtensor_data(self):
-        super()._get_subtensor_data(self._mp_queue_name)
-
-        return globals()[self._mp_queue_name].get()
-
-
-class ValidatorCheckerPklFile(ValidatorCheckerSubtensor):
-    _get_subtensor_data_func = "write_subtensor_data_to_pkl_file"
-
-    def _get_subtensor_data(self):
-        fp, pickle_file = tempfile.mkstemp(prefix=self._pickle_file_name + "_", suffix=".pkl")
-        os.close(fp)
-
-        try:
-            super()._get_subtensor_data(pickle_file)
-
-            # read pickle file
-            if not os.path.isfile(pickle_file):
-                self.log_error(f"Pickle file {pickle_file} does not exist, could not get subtensor data.")
-                return None
-
-            self.log_info(f"Reading pickle file: {pickle_file}")
-            with open(pickle_file, "rb") as fp:
-                return pickle.load(fp)
-
-        finally:
-            if os.path.isfile(pickle_file):
-                os.unlink(pickle_file)
 
 
 class ValidatorCheckerUpdated(ValidatorCheckerSubtensor):
@@ -390,19 +326,3 @@ class ValidatorCheckerVTrust(ValidatorCheckerSubtensor):
 
             self.log_info(f"Sleeping for {sleep_interval} seconds.")
             time.sleep(sleep_interval)
-
-
-class ValidatorCheckerUpdatedMpQueue(ValidatorCheckerMpQueue, ValidatorCheckerUpdated):
-    _mp_queue_name = "UPDATED_MP_QUEUE"
-
-
-class ValidatorCheckerUpdatedPklFile(ValidatorCheckerPklFile, ValidatorCheckerUpdated):
-    _pickle_file_name = "subtensor_updated"
-
-
-class ValidatorCheckerVTrustMpQueue(ValidatorCheckerMpQueue, ValidatorCheckerVTrust):
-    _mp_queue_name = "VTRUST_MP_QUEUE"
-
-
-class ValidatorCheckerVTrustPklFile(ValidatorCheckerPklFile, ValidatorCheckerVTrust):
-    _pickle_file_name = "subtensor_vtrust"

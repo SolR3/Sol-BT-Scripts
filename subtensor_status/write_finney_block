@@ -10,6 +10,9 @@ import subprocess
 import sys
 import time
 
+# Bittensor import
+import bittensor
+
 # Set path to import local modules
 sys.path = [os.path.dirname(__file__)] + sys.path
 
@@ -47,8 +50,6 @@ def _parse_args():
 
 
 def get_finney_block():
-    # Testing multiprocessing module to see if it keeps the bittensor
-    # function calls from lagging over time.
     try:
         with bittensor.Subtensor(network="finney") as subtensor:
             return subtensor.block
@@ -95,7 +96,8 @@ def transfer_to_jerky(source_file, dest_folder):
         logger.info("Command succeeded.")
 
 
-def main(options):
+def main():
+    options = _parse_args()
     interval_seconds = round(options.interval * 60)
 
     while True:
@@ -143,12 +145,7 @@ def main(options):
 
 if __name__ == "__main__":
     try:
-        options = _parse_args()
-
-        # Bittensor import
-        import bittensor
-
-        main(options)
+        main()
     except KeyboardInterrupt as exc:
         import traceback
         exc_list = traceback.format_exception_only(exc)

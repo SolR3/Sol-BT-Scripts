@@ -4,10 +4,12 @@
 import argparse
 import asyncio
 import json
-import multiprocessing
 import os
 import subprocess
 import time
+
+# Bittensor import
+import bittensor
 
 
 LOCAL_SUBTENSORS = [
@@ -244,7 +246,8 @@ def get_subtensor_network(local_subtensor, local_subtensor_index):
     return f"ws://subtensor-{network_name}.rizzo.network:9944"
 
 
-def main(options):
+def main():
+    options = _parse_args()
     interval_seconds = round(options.interval * 60)
     local_subtensor_index = -1
 
@@ -256,9 +259,7 @@ def main(options):
         )
 
         try:
-            args = [options]
-            with multiprocessing.Pool(processes=1) as pool:
-                pool.apply(SubnetsChecker, args)
+            SubnetsChecker(options)
         except SubtensorConnectionError:
             if options.local_subtensor is None:
                 print("Rotating subtensors and trying again.")
@@ -279,9 +280,4 @@ def main(options):
 
 
 if __name__ == "__main__":
-    options = _parse_args()
-
-    # Importing bittensor here suppresses the --help info
-    import bittensor
-
-    main(options)
+    main()
