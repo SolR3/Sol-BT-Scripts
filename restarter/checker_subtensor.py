@@ -3,6 +3,7 @@ from __future__ import annotations
 # Standard imports
 from dataclasses import dataclass
 import random
+import re
 import time
 from typing import TYPE_CHECKING
 
@@ -138,9 +139,17 @@ class ValidatorCheckerSubtensor(ValidatorChecker):
                     self._mechid,
                     *subprocess_args
                 )
-            except (TypeError, ValueError):
-                raise
             except Exception as err:
+                if type(err) == TypeError:
+                    raise
+                if type(err) == ValueError:
+                    if not len(err.args):
+                        raise
+                    if not re.fullmatch(
+                        r"Runtime API Call '.*' not found in registry",
+                        err.args[0]
+                    ):
+                        raise
                 self.log_error("")
                 self.log_error(f"Subtensor connection failed on '{network}'")
                 self.log_error(f"{type(err).__name__}: {err}")
