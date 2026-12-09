@@ -160,6 +160,7 @@ def transfer_finney_block(
 
     username, address = remote_address.split("@")
     hostname, port = address.split(":")
+    port = int(port)
     source_file = os.path.join(remote_folder, FINNEY_BLOCK_FILE_NAME)
     dest_file = os.path.join(finney_block_folder, FINNEY_BLOCK_FILE_NAME)
 
