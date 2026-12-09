@@ -51,6 +51,17 @@ def _parse_args():
     )
 
     parser.add_argument(
+        "--transfer-finney-block-from-remote",
+        nargs=4,
+        help="Option for transferring the finney block json file from a remote VM "
+             "before reading it. Takes four positional arguments: "
+             "1) An ssh address in the form of user@host:port, "
+             "2) The ssh key filepath, "
+             "3) The known host keys filepath, "
+             "3) The path to the json folder on the remote machine."
+    )
+
+    parser.add_argument(
         "-i", "--interval",
         type=float,
         default=0,
@@ -141,6 +152,32 @@ def get_subtensor_block(network):
         return f"{type(err).__name__}: {err}"
 
 
+def transfer_finney_block(
+        finney_block_folder, remote_address,
+        ssh_keyfile, hostkeys_file, remote_folder,
+    ):
+    import paramiko
+
+    username, address = remote_address.split("@")
+    hostname, port = address.split(":")
+    source_file = os.path.join(remote_folder, FINNEY_BLOCK_FILE_NAME)
+    dest_file = os.path.join(finney_block_folder, FINNEY_BLOCK_FILE_NAME)
+
+    logger.info(f"Transferring finney block from {remote_address}.")
+
+    client = paramiko.SSHClient()
+    client.load_host_keys(os.path.expanduser(hostkeys_file))
+    client.set_missing_host_key_policy(paramiko.RejectPolicy())
+    client.connect(
+        hostname, port=port, username=username,
+        key_filename=os.path.expanduser(ssh_keyfile),
+        look_for_keys=False, allow_agent=False,
+    )
+    with client.open_sftp() as sftp:
+        sftp.get(source_file, dest_file)
+    client.close()
+
+
 def get_finney_block_from_json_file(finney_block_folder):
     json_file = os.path.join(finney_block_folder, FINNEY_BLOCK_FILE_NAME)
 
@@ -172,6 +209,12 @@ def get_finney_block_from_subtensor():
 
 def get_finney_block(options):
     if options.finney_block_folder:
+        if options.transfer_finney_block_from_remote:
+            transfer_finney_block(
+                options.finney_block_folder,
+                *options.transfer_finney_block_from_remote
+            )
+
         logger.info("Getting finney block from json file.")
         return get_finney_block_from_json_file(options.finney_block_folder)
     else:
@@ -252,8 +295,8 @@ def main():
 
         # There's probably a better way to do this but this ensures that
         # we get the finney block every time when we're reading it from
-        # a json file.
-        if options.finney_block_folder:
+        # a json file and not file transferring it first.
+        if options.finney_block_folder and not options.transfer_finney_block_from_remote:
             minutes_until_get_finney_block = 0
         else:
             minutes_until_get_finney_block -= options.interval
