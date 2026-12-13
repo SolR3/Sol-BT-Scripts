@@ -6,7 +6,7 @@ import time
 
 
 # Constants
-DEFAULT_TIME_THRESHOLD = 23  # 1 day
+DEFAULT_TIME_THRESHOLD = 36.0  # 1.5 days
 DEFAULT_CHECK_INTERVAL = 1  # 1 hour
 
 
