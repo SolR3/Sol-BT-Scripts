@@ -123,6 +123,12 @@ class SubnetsChecker:
         registered_subnet_list = [
             str(netuids[ni]) for ni, hp in enumerate(hyperparams) if hp["registration_allowed"]
         ]
+        if not registered_subnet_list:
+            print("")
+            print("ERROR: No registered subnets were found.")
+            print("")
+            raise SubtensorConnectionError
+
         return registered_subnet_list
 
     def _compare_and_notify(
